@@ -47,13 +47,15 @@ dialog h2{margin:0 0 4px;font-size:22px;overflow-wrap:anywhere}
 .qty{display:grid;grid-template-columns:64px 1fr 64px;gap:8px;margin:14px 0 8px}.qty *{min-height:64px;font-size:28px;text-align:center;padding:0;font-weight:700}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button[aria-pressed=true]{background:var(--blue);color:var(--on)}
 #toast{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:688px;margin:auto;background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 14px;display:flex;align-items:center;gap:12px;z-index:3}#toast span{flex:1}#toast button{background:none;color:inherit;border-color:currentColor}
+#h-u{flex:1.7}.warn{background:light-dark(#fff1cc,#4a3a10);border-radius:10px;padding:8px 12px;margin:12px 0 0;font-size:15px}
+#rep{display:none}@media print{body>*:not(#rep){display:none!important}body{padding:0;background:#fff;color:#000;font-size:11pt}#rep{display:block}#rep h1{font-size:20pt;margin-bottom:4pt}#rep table{width:100%;border-collapse:collapse;margin:8pt 0 14pt}#rep th,#rep td{border-bottom:1px solid #bbb;padding:4pt;text-align:left}#rep .r{text-align:right}#rep tr{break-inside:avoid}@page{margin:14mm}}
 [hidden]{display:none!important}#qr svg{background:#fff;width:min(260px,100%);height:auto;display:block;margin:12px auto}
 </style></head><body>
 <header><h1 id="title">Inventur</h1><div id="state" role="status"></div></header>
 <main id="app"></main>
 <nav id="nav" hidden><button data-v="scan"><svg viewBox="0 0 24 24"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M11 8v8M14 8v8M17 8v8"/></svg>Scannen</button><button data-v="team"><svg viewBox="0 0 24 24"><path d="M4 20V11M10 20V4M16 20v-7M22 20H2"/></svg>Stand</button><button data-v="list"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>Liste</button><button data-v="order"><svg viewBox="0 0 24 24"><path d="M2 3h3l3 12h10l3-8H6M9 20h.01M17 20h.01"/></svg>Bestellen</button><button data-v="more"><svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>Mehr</button></nav>
 <dialog id="dlg"></dialog><div id="toast" role="status" hidden></div>
-<input type="file" id="pic" accept="image/*" capture="environment" hidden><datalist id="cats"></datalist><datalist id="packs"></datalist>
+<div id="rep"></div><input type="file" id="pic" accept="image/*" capture="environment" hidden><datalist id="cats"></datalist><datalist id="packs"></datalist>
 <script>
 'use strict';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -194,7 +196,7 @@ let stream=null,detector=null,camWanted=false,loop=0,lastCode='',lastSeen=0,paus
 function script(src){return script[src]??=new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.crossOrigin='anonymous';s.onload=ok;s.onerror=()=>{delete script[src];s.remove();no(Error('Keine Verbindung'))};document.head.append(s)})}
 const LIB='https://cdn.jsdelivr.net/npm/barcode-detector@3.2.6/dist/iife/ponyfill.js';
 function beep(ok=true){try{const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=ok?1400:500;g.gain.value=.15;o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.09)}catch{}navigator.vibrate?.(60)}
-function stopCam(){loop++;stream?.getTracks().forEach(t=>t.stop());stream=null}
+let lock=null;function stopCam(){loop++;lock?.release().catch(()=>{});lock=null;stream?.getTracks().forEach(t=>t.stop());stream=null}
 async function startCam(){
   camWanted=true;stopCam();const my=loop,msg=t=>{const m=$('#cammsg');if(m)m.textContent=t};
   try{audio??=new(window.AudioContext||window.webkitAudioContext)();audio.resume()}catch{}
@@ -204,6 +206,7 @@ async function startCam(){
     const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}});
     if(my!==loop||!$('#cam')){st.getTracks().forEach(t=>t.stop());return}
     stream=st;const v=$('#cam video');v.srcObject=st;await v.play();
+    navigator.wakeLock?.request('screen').then(w=>{if(my===loop)lock=w;else w.release()}).catch(()=>{});   // Bildschirm bleibt an
     await script(LIB);detector??=new BarcodeDetectionAPI.BarcodeDetector({formats:['ean_13','ean_8','upc_a','code_128','itf','data_matrix','qr_code']});
     msg('');const tr=st.getVideoTracks()[0],cap=tr.getCapabilities?.()||{};
     if(cap.zoom?.max>=2)tr.applyConstraints({advanced:[{zoom:2}]}).catch(()=>{});   // Nahbereich: Abstand halten, trotzdem groß
@@ -247,8 +250,10 @@ function drawLocs(){const l=$('#locs'),h=locs().map(x=>`<button data-l="${esc(x)
   l.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{LS.set('inv_loc',b.dataset.l===LOC()?'':b.dataset.l);drawLocs()});
   l.querySelector('[data-new]').onclick=()=>{show(`<h2>Neuer Lagerort</h2><label>Name<input id="ln" maxlength="60" autocomplete="off" placeholder="z. B. Bar"></label><div class="stack"><button class="main" id="ok">Hier zähle ich</button><button id="x">Abbrechen</button></div>`);$('#x').onclick=()=>dlg.close();$('#ok').onclick=()=>{const v=$('#ln').value.trim();if(v){LS.set('inv_loc',v);dlg.close()}}}}
 function drawHit(fresh){const b=$('#hit');if(!b)return;const e=hit&&S.entries[hit.id],p=e&&S.products[e.code];b.hidden=!p||e.sid!==current()?.id;if(b.hidden)return;
+  const others=of(e.code,e.sid).filter(x=>x.who!==e.who&&x.loc===e.loc&&x.qty>0);
   b.innerHTML=`<div class="row"><span class="fix">${tile(p,true)}</span><div><h3>${esc(p.name)}</h3><span class="mute">${esc([p.cat,e.loc,e.exp&&'MHD '+de(e.exp)].filter(Boolean).join(' · '))}</span></div><div class="fix" style="text-align:center"><div class="huge${fresh?' pop':''}">${num(total(e.code))}</div><span class="mute">${esc(p.unit)}</span></div></div>
-  <div class="row">${undated(e.code).length?'<button id="h-m">MHD</button>':''}<button id="h-q">Menge</button>${pic(p)?'':'<button id="h-p">Foto</button>'}<button id="h-u">Rückgängig</button></div>`;
+  <div class="row">${undated(e.code).length?'<button id="h-m">MHD</button>':''}<button id="h-q">Menge</button>${pic(p)?'':'<button id="h-p">Foto</button>'}<button id="h-u">Rückgängig</button></div><div class="row">${[-1,1,5,10].map(n=>`<button data-b="${n}">${n>0?'+':'−'}${Math.abs(n)}</button>`).join('')}</div>${others.length?`<p class="warn">${esc([...new Set(others.map(x=>x.who))].join(', '))} hat hier schon ${num(others.reduce((a,x)=>a+x.qty,0))} ${esc(p.unit)} gezählt. Nicht doppelt zählen.</p>`:''}`;
+  b.querySelectorAll('[data-b]').forEach(x=>x.onclick=()=>{const c=S.entries[hit?.id],q=c&&Math.round((c.qty+ +x.dataset.b)*1000)/1000;if(q>0){push({t:'e',...c,qty:q});drawHit(true)}});
   $('#h-q').onclick=()=>product(e.code);$('#h-u').onclick=()=>{hit=null;push({t:'e',...e,del:true})};if($('#h-m'))$('#h-m').onclick=()=>mhd(e.code);if($('#h-p'))$('#h-p').onclick=()=>photo(e.code);
   if(fresh)for(const[x,c]of[[b,'rise'],[$('#cam'),'flash']]){x.classList.remove(c);void x.offsetWidth;x.classList.add(c)}}
 /* Stand: Fortschritt je Lagerort, verglichen mit der letzten Inventur */
@@ -259,8 +264,8 @@ function progress(c){const es=Object.values(S.entries).filter(e=>e.sid===c.id),o
 const pct=(a,b)=>b?Math.floor(a/b*100):0,barHtml=(a,b)=>`<div class="bar${a===b?' full':''}"><i style="width:${pct(a,b)}%"></i></div>`;
 function teamView(){const c=current(),op=new Set([...document.querySelectorAll('#app details[open]')].map(d=>d.dataset.k));drawn='team';
   if(!c){const l=sessions()[0];$('#app').innerHTML=`<p>Es läuft gerade keine Inventur.</p><div class="stack"><button class="main" id="new">Inventur starten</button>${l?'<button id="su">Letzte Inventur ansehen</button>':''}</div>`;$('#new').onclick=newSession;if(l)$('#su').onclick=()=>summary(l);return}
-  const g=progress(c),M={};for(const r of g.miss)(M[r.loc||'Ohne Ort']??=[]).push(r);
-  $('#app').innerHTML=`<div class="card">${g.old.length?`<div class="huge">${pct(g.ok,g.old.length)} %</div>${barHtml(g.ok,g.old.length)}<span class="mute">${g.ok} von ${g.old.length} Positionen der letzten Inventur sind gezählt</span>`:`<div class="huge">${g.n}</div><p>Produkte gezählt</p><span class="mute">Ab der nächsten Inventur steht hier auch, wie viel Prozent fertig sind und was noch fehlt.</span>`}</div>
+  const st=stats(c),g=progress(c),M={};for(const r of g.miss)(M[r.loc||'Ohne Ort']??=[]).push(r);
+  $('#app').innerHTML=`<div class="card">${g.old.length?`<div class="huge">${pct(g.ok,g.old.length)} %</div>${barHtml(g.ok,g.old.length)}<span class="mute">${g.ok} von ${g.old.length} Positionen der letzten Inventur sind gezählt</span>`:`<div class="huge">${g.n}</div><p>Produkte gezählt</p><span class="mute">Ab der nächsten Inventur steht hier auch, wie viel Prozent fertig sind und was noch fehlt.</span>`}${st.from?`<div class="row" style="margin-top:12px"><div><span class="mute">Zeit</span><br><b>${dur(st.min)}</b></div><div><span class="mute">Produkte</span><br><b>${st.R.length}</b></div>${st.priced?`<div><span class="mute">Warenwert</span><br><b>${eur(st.value)}</b></div>`:''}</div>`:''}</div>
   ${g.L.map((x,i)=>`<div class="card"><div class="row"><h3>${esc(x.l||'Ohne Ort')}</h3>${x.l?`<button class="fix" data-done="${i}" aria-pressed="${x.done!==undefined}">${x.done!==undefined?'Wieder öffnen':'Fertig'}</button>`:''}</div>${x.all?barHtml(x.ok,x.all):''}<span class="mute">${x.all?`${pct(x.ok,x.all)} % · ${x.ok} von ${x.all}`:x.n+(x.n===1?' Produkt':' Produkte')}</span>${x.done!==undefined?`<div class="live">✓ Fertig, ${esc(x.done)}</div>`:x.who.length?`<div class="live">● ${esc(x.who.join(', '))} zählt hier</div>`:''}</div>`).join('')}
   ${g.miss.length?`<h2>Noch nicht gezählt</h2>${Object.keys(M).map(k=>`<details data-k="${esc(k)}" ${op.has(k)?'open':''}><summary><span>${esc(k)}</span><span>${M[k].length}</span></summary>${M[k].map(r=>{const p=S.products[r.code],i=g.miss.indexOf(r);return`<div class="item">${tile(p)}<span><b>${esc(p.name)}</b><small class="mute">Letztes Mal ${num(r.qty)} ${esc(p.unit)}</small></span><button class="fix" data-z="${i}">Leer</button><button class="fix" data-m="${i}">Zählen</button></div>`}).join('')}</details>`).join('')}`:g.old.length?'<p class="live">Alles vom letzten Mal ist gezählt.</p>':''}
   <button class="main" id="fin" style="margin-top:20px">Inventur abschließen</button>`;
@@ -268,20 +273,32 @@ function teamView(){const c=current(),op=new Set([...document.querySelectorAll('
   document.querySelectorAll('[data-z]').forEach(b=>b.onclick=()=>{const r=g.miss[b.dataset.z];forceLoc=r.loc;const e=entry(r.code,0);forceLoc=null;push(e);toast(S.products[r.code].name+': leer',()=>push({...e,del:true}))});
   document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const r=g.miss[b.dataset.m];forceLoc=r.loc;product(r.code)});
   $('#fin').onclick=()=>ask('Inventur abschließen?',(g.miss.length?`${g.miss.length} Positionen vom letzten Mal sind noch nicht gezählt. `:'')+'Danach kann niemand mehr in dieser Inventur zählen. Die Zahlen bleiben gespeichert.','Abschließen',()=>{push({t:'s',...S.sessions[c.id],closed:true});summary(c,true)})}
-function summary(c,party){const es=Object.values(S.entries).filter(e=>e.sid===c.id),ts=es.map(e=>Date.parse(e.at)),min=es.length?Math.max(1,Math.round((Math.max(...ts)-Math.min(...ts))/6e4)):0;
-  show(`<h2>${party?'Geschafft!':esc(c.name)}</h2><p>${party?'Danke an '+esc([...new Set(es.map(e=>e.who))].join(', ')||me)+'.':''}</p><div class="sum"><div><b>${new Set(es.map(e=>e.code)).size}</b>Produkte</div><div><b>${new Set(es.map(e=>e.who)).size}</b>Personen</div><div><b>${min>=120?num(Math.round(min/6)/10):min}</b>${min>=120?'Stunden':'Minuten'}</div></div><div class="stack"><button class="main" id="go">Bestellliste ansehen</button><button id="x">Schließen</button></div>`);
-  $('#x').onclick=()=>dlg.close();$('#go').onclick=()=>{view='order';dlg.close()};
+function summary(c,party){const{es,min,value}=stats(c);
+  show(`<h2>${party?'Geschafft!':esc(c.name)}</h2><p>${party?'Danke an '+esc([...new Set(es.map(e=>e.who))].join(', ')||me)+'.':''}</p><div class="sum"><div><b>${new Set(es.map(e=>e.code)).size}</b>Produkte</div><div><b>${new Set(es.map(e=>e.who)).size}</b>Personen</div><div><b>${min<60?min:Math.floor(min/60)+':'+String(min%60).padStart(2,'0')}</b>${min<60?'Minuten':'Stunden'}</div></div>${value?`<p style="text-align:center">Warenwert <b>${eur(value)}</b> netto</p>`:''}<div class="stack"><button id="pr">Bericht drucken oder als PDF</button><button class="main" id="go">Bestellliste ansehen</button><button id="x">Schließen</button></div>`);
+  $('#x').onclick=()=>dlg.close();$('#pr').onclick=()=>report(c);$('#go').onclick=()=>{view='order';dlg.close()};
   if(party)for(let i=0;i<36;i++){const s=document.createElement('i');s.className='conf';s.style.cssText=`left:${Math.random()*100}%;background:hsl(${i*47%360} 85% 58%);animation-delay:${Math.random()*.6}s`;dlg.append(s);setTimeout(()=>s.remove(),3500)}}
+/* Zahlen, Warenwert und Bericht */
+const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'}),dur=m=>m<60?m+' Min.':Math.floor(m/60)+' Std. '+m%60+' Min.';
+function stats(c){const es=Object.values(S.entries).filter(e=>e.sid===c.id),ts=es.map(e=>Date.parse(e.at)),R=rows(c.id),pr=R.filter(r=>r.price>0);
+  return{es,R,from:es.length?new Date(Math.min(...ts)):null,to:es.length?new Date(Math.max(...ts)):null,min:es.length?Math.max(1,Math.round((Math.max(...ts)-Math.min(...ts))/6e4)):0,who:[...new Set(es.map(e=>e.who))],value:pr.reduce((a,r)=>a+r.qty*r.price,0),priced:pr.length,noPrice:R.length-pr.length}}
+function report(c){const s=stats(c),o=orders(c),t=d=>d.toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}),L=[...new Set(s.es.map(e=>e.loc||''))].sort((a,b)=>a.localeCompare(b,'de')),
+    G=s.R.sort((a,b)=>a.cat.localeCompare(b.cat,'de')||a.name.localeCompare(b.name,'de')),val=s.priced>0;
+  $('#rep').innerHTML=`<h1>${esc(c.name)}</h1>${s.from?`<p>${t(s.from)} bis ${t(s.to)} · Dauer ${dur(s.min)} · Gezählt von ${esc(s.who.join(', '))}</p>`:''}<p><b>${G.length} ${G.length===1?'Produkt':'Produkte'}</b>${val?` · Warenwert ${eur(s.value)} netto${s.noPrice?` (${s.noPrice} Produkte ohne Preis nicht enthalten)`:''}`:''}</p>
+  <table><tr><th>Lagerort</th><th class="r">Produkte</th></tr>${L.map(l=>`<tr><td>${esc(l||'Ohne Ort')}</td><td class="r">${new Set(s.es.filter(e=>(e.loc||'')===l).map(e=>e.code)).size}</td></tr>`).join('')}</table>
+  <table><tr><th>Kategorie</th><th>Produkt</th><th class="r">Menge</th><th>Nächstes MHD</th>${val?'<th class="r">Wert</th>':''}</tr>${G.map(r=>`<tr><td>${esc(r.cat)}</td><td>${esc(r.name)}</td><td class="r">${num(r.qty)} ${esc(r.unit)}</td><td>${de(r.exp)}</td>${val?`<td class="r">${r.price>0?eur(r.qty*r.price):'–'}</td>`:''}</tr>`).join('')}</table>
+  ${o.need.length?`<table><tr><th>Nachbestellen</th><th class="r">Menge</th></tr>${o.need.map(p=>`<tr><td>${esc(p.name)}</td><td class="r">${num(p.n)} ${esc(p.unit)}</td></tr>`).join('')}</table>`:''}<p style="margin-top:30pt">Datum, Unterschrift: ______________________________</p>`;
+  try{window.print()}catch{toast('Drucken ist hier nicht möglich. Bitte in Safari öffnen.')}}
 /* Bestellliste: Mindestbestand minus gezählter Bestand */
 function orders(ses){const have=Object.fromEntries((ses?rows(ses.id):[]).map(r=>[r.code,r.qty])),P=Object.values(S.products).filter(p=>p.minq>0).sort((a,b)=>a.cat.localeCompare(b.cat,'de')||a.name.localeCompare(b.name,'de'));
   return{open:P.filter(p=>!(p.code in have)),need:P.filter(p=>have[p.code]<p.minq).map(p=>{const d=p.minq-have[p.code];return{...p,have:have[p.code],n:['kg','g','Liter'].includes(p.unit)?Math.round(d*1000)/1000:Math.ceil(d)}})}}
-let oq='';$('#app').addEventListener('focusout',()=>setTimeout(()=>{if(view==='order')paint()},350));
+let oq='',om='minq';$('#app').addEventListener('focusout',()=>setTimeout(()=>{if(view==='order')paint()},350));
 function orderView(ses){if(drawn==='order'&&document.activeElement?.matches('#app input'))return;
   const op=new Set([...document.querySelectorAll('#app details[open]')].map(d=>d.dataset.k)),o=orders(ses),all=Object.values(S.products).filter(p=>!oq||norm(p.name+' '+p.cat).includes(norm(oq))).sort((a,b)=>a.name.localeCompare(b.name,'de')),none=!Object.values(S.products).some(p=>p.minq>0);drawn='order';
   $('#app').innerHTML=`${o.need.length?`<div class="card"><div class="huge">${o.need.length}</div><p>${o.need.length===1?'Produkt':'Produkte'} nachbestellen</p><button class="main" id="sh">Liste teilen</button></div>${o.need.map(p=>`<button class="item" data-c="${esc(p.code)}">${tile(p)}<span><b>${esc(p.name)}</b><small class="mute">Da: ${num(p.have)} · Mindestens: ${num(p.minq)}</small></span><span class="n">${num(p.n)} <small>${esc(p.unit)}</small></span></button>`).join('')}`:`<div class="card"><h3>${none?'Lege fest, wie viel immer da sein soll':'Nichts nachzubestellen'}</h3><p class="mute">${none?'Trage unten bei wichtigen Produkten den Mindestbestand ein. Liegt die Zählung darunter, erscheint das Produkt hier von selbst.':'Alle gezählten Produkte liegen über dem Mindestbestand.'}</p></div>`}
   ${o.open.length?`<details data-k="open" ${op.has('open')?'open':''}><summary><span>Noch nicht gezählt</span><span>${o.open.length}</span></summary>${o.open.map(p=>`<div class="item">${tile(p)}<span><b>${esc(p.name)}</b><small class="mute">Mindestens: ${num(p.minq)} ${esc(p.unit)}</small></span></div>`).join('')}</details>`:''}
-  <details data-k="min" ${op.has('min')||none?'open':''}><summary><span>Mindestbestand</span></summary><input id="oq" type="search" placeholder="Produkt suchen" aria-label="Produkt suchen" value="${esc(oq)}" style="margin-top:10px">${all.slice(0,150).map(p=>`<div class="item">${tile(p)}<span><b>${esc(p.name)}</b><small class="mute">${esc(p.unit)}</small></span><input data-min="${esc(p.code)}" inputmode="decimal" aria-label="Mindestbestand ${esc(p.name)}" value="${p.minq?esc(String(p.minq).replace('.',',')):''}" placeholder="–" style="width:84px;flex:none;text-align:center"></div>`).join('')||'<p class="mute">Noch keine Produkte. Scanne zuerst etwas.</p>'}</details>`;
-  document.querySelectorAll('[data-min]').forEach(i=>{i.onchange=()=>{const v=i.value.trim(),n=v?parse(v):null;if(v&&!(n>=0)){toast('Bitte eine Zahl eintragen, zum Beispiel 10.');i.value='';return}setTimeout(()=>prod(i.dataset.min,{minq:n||null}))}});
+  <details data-k="min" ${op.has('min')||none?'open':''}><summary><span>Mindestbestand und Preise</span></summary><div class="chips" style="margin-top:10px"><button data-om="minq" aria-pressed="${om==='minq'}">Mindestbestand</button><button data-om="price" aria-pressed="${om==='price'}">Preis in €</button></div><input id="oq" type="search" placeholder="Produkt suchen" aria-label="Produkt suchen" value="${esc(oq)}" style="margin-top:10px">${all.slice(0,150).map(p=>`<div class="item">${tile(p)}<span><b>${esc(p.name)}</b><small class="mute">${om==='price'?'€ netto pro ':''}${esc(p.unit)}</small></span><input data-min="${esc(p.code)}" inputmode="decimal" aria-label="${om==='price'?'Preis':'Mindestbestand'} ${esc(p.name)}" value="${p[om]?esc(String(p[om]).replace('.',',')):''}" placeholder="–" style="width:84px;flex:none;text-align:center"></div>`).join('')||'<p class="mute">Noch keine Produkte. Scanne zuerst etwas.</p>'}</details>`;
+  document.querySelectorAll('[data-min]').forEach(i=>{i.onchange=()=>{const v=i.value.trim(),n=v?parse(v):null;if(v&&!(n>=0)){toast('Bitte eine Zahl eintragen, zum Beispiel 10.');i.value='';return}const f=om;setTimeout(()=>prod(i.dataset.min,{[f]:n||null}))}});
+  document.querySelectorAll('[data-om]').forEach(b=>b.onclick=()=>{om=b.dataset.om;paint()});
   $('#oq').onchange=()=>{oq=$('#oq').value};
   document.querySelectorAll('#app [data-c]').forEach(b=>b.onclick=()=>product(b.dataset.c,undefined,ses.id));
   if($('#sh'))$('#sh').onclick=async()=>{const t=`Bestellung (${ses.name})\n`+o.need.map(p=>`- ${num(p.n)} ${p.unit} ${p.name}`).join('\n');try{if(matchMedia('(pointer:coarse)').matches&&navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);toast('Liste kopiert')}}catch(e){if(e.name!=='AbortError')toast('Teilen nicht möglich')}}}
@@ -317,7 +334,7 @@ const UNITS=['Stück','kg','g','Liter','Packung','Karton'];
 const parse=s=>{s=String(s).trim();if(!/^\d{1,6}([.,]\d{1,3})?$/.test(s))return NaN;return+s.replace(',','.')};
 function fields(p){return`<label>Name<input id="f-name" value="${esc(p.name)}" maxlength="200" autocomplete="off"></label>
 <div class="row"><label>Kategorie<input id="f-cat" list="cats" value="${esc(p.cat)}" maxlength="60" autocomplete="off"></label><label>Verpackung<input id="f-pack" list="packs" value="${esc(p.pack)}" maxlength="60" autocomplete="off"></label></div>
-<label>Einheit<select id="f-unit">${[...new Set([...UNITS,p.unit||'Stück'])].map(u=>`<option${u===(p.unit||'Stück')?' selected':''}>${esc(u)}</option>`).join('')}</select></label><label>Mindestbestand (für die Bestellliste)<input id="f-min" inputmode="decimal" autocomplete="off" value="${p.minq?esc(String(p.minq).replace('.',',')):''}"></label>`}
+<label>Einheit<select id="f-unit">${[...new Set([...UNITS,p.unit||'Stück'])].map(u=>`<option${u===(p.unit||'Stück')?' selected':''}>${esc(u)}</option>`).join('')}</select></label><label>Mindestbestand (für die Bestellliste)<input id="f-min" inputmode="decimal" autocomplete="off" value="${p.minq?esc(String(p.minq).replace('.',',')):''}"></label><label>Einkaufspreis pro Einheit in € netto<input id="f-price" inputmode="decimal" autocomplete="off" value="${p.price?esc(String(p.price).replace('.',',')):''}"></label>`}
 function product(code,pre,sid=current()?.id){
   const known=S.products[code],p=known||pre||{name:'',cat:'',pack:'',unit:'Stück'},ses=S.sessions[sid],can=ses&&!ses.closed;
   const es=of(code,sid).sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
@@ -340,10 +357,10 @@ function product(code,pre,sid=current()?.id){
   $('#x').onclick=()=>dlg.close();
   dlg.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const e=S.entries[b.dataset.del];if(e)push({t:'e',...e,del:true});product(code,pre,sid)});
   $('#ok').onclick=()=>{
-    const n={code,name:$('#f-name').value.trim(),cat:$('#f-cat').value.trim()||'Sonstiges',pack:$('#f-pack').value.trim(),unit:$('#f-unit').value,minq:parse($('#f-min').value)||null},ops=[];
+    const n={code,name:$('#f-name').value.trim(),cat:$('#f-cat').value.trim()||'Sonstiges',pack:$('#f-pack').value.trim(),unit:$('#f-unit').value,minq:parse($('#f-min').value)||null,price:parse($('#f-price').value)||null},ops=[];
     if(!n.name){$('#d-edit').open=true;$('#d-err').textContent='Bitte einen Namen eintragen.';$('#f-name').focus();return}
     const v=q?parse(q.value):0;if(q&&!(v>0)){$('#d-err').textContent='Bitte eine gültige Menge eintragen, zum Beispiel 3 oder 2,5.';return}
-    if(!known||['name','cat','pack','unit','minq'].some(k=>(known[k]??null)!==n[k]))ops.push({t:'p',...n});
+    if(!known||['name','cat','pack','unit','minq','price'].some(k=>(known[k]??null)!==n[k]))ops.push({t:'p',...n});
     const x=q?$('#f-exp').value.trim():'',xd=x?toIso(x):null;if(x&&!xd){$('#d-err').textContent='Das MHD ist kein gültiges Datum. Beispiel: 150327.';return}
     found=null;let e;if(q)ops.push(e=entry(code,v,xd));if(e)hit={code,id:e.id};if(ops.length)push(...ops);dlg.close();enrich(code);
     if(e&&view==='scan')drawHit(true);else if(e)toast(`${n.name}: ${num(total(code))} ${n.unit} → ${n.cat}`,()=>push({...e,del:true}));
@@ -401,13 +418,13 @@ function paint(){
     const o=$('#old');o.hidden=!ses?.closed;o.textContent='Abgeschlossene Inventur, nur zum Ansehen.';
     const shut=new Set([...document.querySelectorAll('#groups details:not([open])')].map(d=>d.dataset.k)),q=norm(query),G={};
     for(const r of ses?rows(ses.id,group==='exp'):[])if(!q||norm([r.name,r.cat,r.pack,r.code].join(' ')).includes(q))(G[group==='exp'?due(r.exp):r[group]||(group==='pack'?'Ohne Angabe':'Sonstiges')]??=[]).push(r);
-    $('#groups').innerHTML=Object.keys(G).sort((a,b)=>group==='exp'?DUE.indexOf(a)-DUE.indexOf(b):a.localeCompare(b,'de')).map(k=>`<details data-k="${esc(k)}" ${shut.has(k)&&!q?'':'open'}><summary><span>${esc(k)}</span><span>${G[k].length}</span></summary>${G[k].sort((a,b)=>(group==='exp'?(a.exp||'').localeCompare(b.exp||''):0)||a.name.localeCompare(b.name,'de')).map(r=>`<button class="item" data-c="${esc(r.code)}">${tile(r)}<span><b>${esc(r.name)}</b><span class="mute">${esc([group==='cat'?r.pack:r.cat,r.exp&&'MHD '+de(r.exp)].filter(Boolean).join(' · '))}</span></span><span class="n">${num(r.qty)} <small>${esc(r.unit)}</small></span></button>`).join('')}</details>`).join('')||`<p class="mute">${q?'Nichts gefunden.':'Noch nichts gezählt.'}</p>`;
+    $('#groups').innerHTML=Object.keys(G).sort((a,b)=>group==='exp'?DUE.indexOf(a)-DUE.indexOf(b):a.localeCompare(b,'de')).map(k=>`<details data-k="${esc(k)}" ${shut.has(k)&&!q?'':'open'}><summary><span>${esc(k)}</span><span>${G[k].length}</span></summary>${G[k].sort((a,b)=>(group==='exp'?(a.exp||'').localeCompare(b.exp||''):0)||a.name.localeCompare(b.name,'de')).map(r=>`<button class="item" data-c="${esc(r.code)}">${tile(r)}<span><b>${esc(r.name)}</b><span class="mute">${esc([group==='cat'?r.pack:r.cat,r.exp&&'MHD '+de(r.exp),r.price>0&&eur(r.qty*r.price)].filter(Boolean).join(' · '))}</span></span><span class="n">${num(r.qty)} <small>${esc(r.unit)}</small></span></button>`).join('')}</details>`).join('')||`<p class="mute">${q?'Nichts gefunden.':'Noch nichts gezählt.'}</p>`;
     $('#groups').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>product(b.dataset.c,undefined,ses.id));return}
   drawn='more';script(XL).catch(()=>{});
-  $('#app').innerHTML=`<div class="stack"><button class="main" id="xl" ${ses?'':'disabled'}>Als Excel speichern</button>${cfg.demo?'':'<button id="inv">Team einladen</button>'}<button id="new">Neue Inventur starten</button></div>
+  $('#app').innerHTML=`<div class="stack"><button class="main" id="xl" ${ses?'':'disabled'}>Als Excel speichern</button><button id="rp" ${ses?'':'disabled'}>Bericht drucken oder als PDF</button>${cfg.demo?'':'<button id="inv">Team einladen</button>'}<button id="new">Neue Inventur starten</button></div>
   <h2>Inventuren</h2>${sessions().map(s=>`<button class="item" data-s="${esc(s.id)}"><span><b>${esc(s.name)}</b><span class="mute">${s.closed?'Abgeschlossen':'Läuft'}</span></span><span class="mute">${s.id===ses?.id?'Angezeigt':'Ansehen'}</span></button>`).join('')||'<p class="mute">Noch keine.</p>'}
   <h2>Dieses Handy</h2><p>Name: <b>${esc(me)}</b></p><div class="stack"><button id="ren">Name ändern</button><button id="out" class="danger">${cfg.demo?'Testmodus beenden':'Verbindung trennen'}</button></div>`;
-  $('#xl').onclick=excel;$('#new').onclick=newSession;$('#ren').onclick=()=>{me='';drawn='';paint()};if($('#inv'))$('#inv').onclick=invite;
+  $('#xl').onclick=excel;$('#rp').onclick=()=>report(ses);$('#new').onclick=newSession;$('#ren').onclick=()=>{me='';drawn='';paint()};if($('#inv'))$('#inv').onclick=invite;
   $('#out').onclick=()=>S.q.length?toast('Es warten noch Einträge. Bitte zuerst online gehen.'):ask(cfg.demo?'Testmodus beenden?':'Verbindung trennen?',cfg.demo?'Die Testdaten bleiben auf diesem Handy und werden nicht ins Team übernommen.':'Zum Wiederverbinden brauchst du den Einladungslink. Die Daten bleiben gespeichert.','Trennen',()=>{cfg=null;LS.set('inv_cfg',null);history.replaceState(null,'',location.pathname+location.search);drawn='';paint()});
   document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{S.viewSid=b.dataset.s===current()?.id?null:b.dataset.s;view='list';save();paint();sync()});
 }
@@ -431,7 +448,7 @@ const XL='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
 async function excel(){const ses=shown();try{await script(XL)}catch{return toast('Für Excel wird kurz Internet gebraucht.')}
   const by=(a,b)=>a.cat.localeCompare(b.cat,'de')||a.name.localeCompare(b.name,'de'),R=rows(ses.id).sort(by),wb=XLSX.utils.book_new();
   const add=(n,d,w)=>{const s=XLSX.utils.aoa_to_sheet(d);s['!cols']=w.map(wch=>({wch}));s['!autofilter']={ref:s['!ref']};XLSX.utils.book_append_sheet(wb,s,n)};
-  add('Inventur',[['Kategorie','Produkt','Verpackung','Menge','Einheit','Nächstes MHD','Barcode'],...R.map(r=>[r.cat,r.name,r.pack,r.qty,r.unit,de(r.exp),r.code.startsWith('M:')?'':r.code])],[24,44,14,10,10,14,18]);
+  add('Inventur',[['Kategorie','Produkt','Verpackung','Menge','Einheit','Nächstes MHD','Preis netto €','Wert netto €','Barcode'],...R.map(r=>[r.cat,r.name,r.pack,r.qty,r.unit,de(r.exp),r.price>0?+r.price:'',r.price>0?Math.round(r.qty*r.price*100)/100:'',r.code.startsWith('M:')?'':r.code])],[24,44,14,10,10,14,14,14,18]);
   add('MHD',[['MHD','Status','Produkt','Menge','Einheit'],...rows(ses.id,true).filter(r=>r.exp).sort((a,b)=>a.exp.localeCompare(b.exp)).map(r=>[de(r.exp),due(r.exp),r.name,r.qty,r.unit])],[14,18,44,10,10]);
   const o=orders(ses);if(o.need.length)add('Bestellung',[['Kategorie','Produkt','Bestellen','Einheit','Da','Mindestens'],...o.need.map(p=>[p.cat,p.name,p.n,p.unit,p.have,p.minq])],[24,44,12,10,10,12]);
   add('Einzelne Einträge',[['Zeit','Wer','Ort','Produkt','Menge'],...Object.values(S.entries).filter(e=>e.sid===ses.id).sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)).map(e=>[new Date(e.at).toLocaleString('de-DE'),e.who,e.loc,S.products[e.code]?.name||e.code,e.qty])],[20,16,16,44,10]);
@@ -440,5 +457,9 @@ async function excel(){const ses=shown();try{await script(XL)}catch{return toast
   const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),6e4)}
 
 {const m=location.hash.match(/^#c=([\w-]+)/),c=m&&dec(m[1])||LS.get('inv_cfg');if(c)open_(c);paint();sync()}
+// Offline-Start und Scanner vorab laden, damit im Kühlhaus alles bereit ist
+const warm=()=>script(LIB).then(()=>{detector??=new BarcodeDetectionAPI.BarcodeDetector({formats:['ean_13','ean_8','upc_a','code_128','itf','data_matrix','qr_code']});return detector.detect(new ImageData(32,32))}).catch(()=>{});
+if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>setTimeout(warm,1200)).catch(warm);else warm();
 addEventListener('hashchange',()=>{const m=location.hash.match(/^#c=([\w-]+)/),c=m&&dec(m[1]);if(c&&c.t!==cfg?.t){open_(c);online=null;drawn='';paint();sync()}});
+addEventListener('beforeunload',e=>{if(S?.q.length)e.preventDefault()});
 </script></body></html>
