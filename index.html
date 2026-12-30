@@ -183,7 +183,7 @@ const de=d=>d?d.split('-').reverse().join('.'):'';
 const inner=c=>/^[1-9]\d{13}$/.test(c)?c.slice(1,13)+digit(c.slice(1,13)):null;
 const OFF='product_name,product_name_de,product_name_en,generic_name_de,generic_name,image_front_small_url,brands,quantity,categories_tags,packaging_tags';
 function item(p){
-  const bs=(Array.isArray(p?.brands)?p.brands:String(p?.brands||'').split(',')).map(b=>b.trim()).filter(Boolean);
+  const bs=(Array.isArray(p?.brands)?p.brands:String(p?.brands||'').split(',')).map(b=>/^\w\w:/.test(b)?b.slice(3).replace(/-/g,' '):b.trim()).filter(Boolean);
   const n=p&&(p.product_name_de||p.product_name||p.product_name_en||p.generic_name_de||p.generic_name||bs[0]);if(!n||typeof n!=='string')return null;
   const brand=bs.some(b=>norm(n).includes(norm(b)))?'':bs[0],amount=String(p.quantity||'').replace(/\s*[e℮]$/,'');
   const name=[brand,n,norm(n).includes(norm(amount))?'':amount].filter(Boolean).join(' ').slice(0,200),tags=t=>[].concat(t||[]).join(' ');
