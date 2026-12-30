@@ -144,8 +144,21 @@ Reinigung & Verbrauch|Stück|Packung|Frischhaltefolie,Alufolie,Backpapier,Vakuum
 // Kategorie: bekannter Produktname im Text schlägt die allgemeinen Regeln
 let known_;function catOf(...t){known_??=freshList.map(p=>[' '+norm(p.name)+' ',p.cat]).filter(([n])=>n.length>9).sort((a,b)=>b[0].length-a[0].length);const x=' '+norm(t[0])+' ';return known_.find(([n])=>x.includes(n))?.[1]||pick(CATS,...t)}
 const lax=s=>norm(String(s||'').replace(/['’`]/g,'')).replace(/([aou])e/g,'$1');   // auch ohne Umlaute finden: kase = Käse
-function find(list,text,max){const q=lax(text);if(!q)return list.slice(0,max);const w=q.split(' ');
-  return list.map(p=>{const n=lax(p.name),h=n+' '+lax(p.cat);return w.every(x=>h.includes(x))?[n===q?0:n.startsWith(q)?1:(' '+n).includes(' '+q)?2:n.includes(q)?3:4,p]:null}).filter(Boolean).sort((a,b)=>a[0]-b[0]||a[1].name.localeCompare(b[1].name,'de')).slice(0,max).map(x=>x[1])}
+// Persische und englische Suchwörter
+const SYN=Object.fromEntries(`روغن زیتون=olivenöl;روغن آفتابگردان=sonnenblumenöl;روغن کلزا=rapsöl;روغن کنجد=sesamöl;روغن کدو=kürbiskernöl;روغن سرخ کردنی=frittieröl;روغن نارگیل=kokosöl;روغن=öl;سرکه بالزامیک=balsamico;سرکه=essig;زیتون=oliven;کره=butter;مارگارین=margarine;شیر=milch;خامه=sahne;ماست=joghurt;پنیر=käse;موزارلا=mozzarella;پارمزان=parmesan;تخم مرغ=eier;گوشت چرخ کرده=hackfleisch;گوشت گاو=rind;گوشت گوساله=kalb;گوشت گوسفند=lamm;گوشت=fleisch;مرغ=hähnchen;بوقلمون=puten;اردک=ente;سالامی=salami;پارما=parma;ژامبون=schinken;کالباس=wurst;سوسیس=würstchen;ماهی سالمون=lachs;سالمون=lachs;ماهی تن=thunfisch;ماهی=fisch;میگو=garnelen;برنج=reis;ماکارونی=nudeln;پاستا=nudeln;اسپاگتی=spaghetti;نان=brot;آرد=mehl;شکر=zucker;نمک=salz;فلفل دلمه=paprika;فلفل=pfeffer;زعفران=safran;زردچوبه=kurkuma;دارچین=zimt;ادویه=gewürz;سس=soße;کچاپ=ketchup;مایونز=mayonnaise;خردل=senf;عسل=honig;مربا=marmelade;شکلات=schokolade;قهوه=kaffee;چای=tee;آب معدنی=mineralwasser;آب پرتقال=orangensaft;آب سیب=apfelsaft;آب=wasser;آبجو=bier;شراب=wein;ویسکی=whisky;ودکا=wodka;جین=gin;رام=rum;نوشابه=cola;آبمیوه=saft;سیب زمینی=kartoffeln;سیب=äpfel;گوجه=tomaten;خیار شور=gewürzgurken;خیار=gurken;پیاز=zwiebeln;سیر=knoblauch;هویج=karotten;کاهو=salat;قارچ=champignons;بادمجان=auberginen;کدو=zucchini;ذرت=mais;نخود=kichererbsen;لوبیا=bohnen;عدس=linsen;اسفناج=spinat;کلم=kohl;لیمو=zitronen;پرتقال=orangen;موز=bananen;توت فرنگی=erdbeeren;هندوانه=wassermelone;انگور=trauben;انبه=mango;آناناس=ananas;بستنی=eis;کیک=kuchen;بیسکویت=kekse;چیپس=chips;آجیل=nüsse;پسته=pistazien;بادام=mandeln;گردو=walnüsse;دستکش=handschuhe;دستمال=servietten;فویل=alufolie;شوینده=reiniger;شمع=kerzen;olive oil=olivenöl;sunflower oil=sonnenblumenöl;oil=öl;vinegar=essig;milk=milch;cream=sahne;yogurt=joghurt;cheese=käse;eggs=eier;egg=eier;beef=rind;pork=schwein;chicken=hähnchen;turkey=puten;duck=ente;ham=schinken;sausage=wurst;salmon=lachs;tuna=thunfisch;shrimp=garnelen;rice=reis;pasta=nudeln;bread=brot;flour=mehl;sugar=zucker;salt=salz;pepper=pfeffer;sauce=soße;mustard=senf;honey=honig;jam=marmelade;chocolate=schokolade;coffee=kaffee;tea=tee;water=wasser;beer=bier;wine=wein;juice=saft;potato=kartoffel;tomato=tomate;onion=zwiebel;garlic=knoblauch;mushroom=champignon;lemon=zitrone;ice cream=eis;gloves=handschuhe;napkins=servietten`.split(';').map(x=>x.split('='))),SK=Object.keys(SYN).sort((a,b)=>b.length-a.length);
+const tr=t=>{let s=' '+String(t||'').toLowerCase().replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\u064b-\u0652]/g,' ').replace(/\s+/g,' ').trim()+' ';for(const k of SK)s=s.split(' '+k+' ').join('  '+SYN[k]+'  ');return s.replace(/\s+/g,' ').trim()};
+// Trefferstufen: genauer Name, Wortanfang, im Wort, Kategorie; ungenaue Schreibweise (kase = Käse) erst danach
+const keys=new Map(),key=p=>{const k=p.name+'|'+p.cat;let v=keys.get(k);if(!v)keys.set(k,v={n:norm(p.name.replace(/['’`]/g,'')),l:lax(p.name),c:norm(p.cat),d:lax(p.cat)});return v};
+function find(list,text,max){if(!String(text||'').trim())return list.slice(0,max);
+  const rank=(n,c,q)=>{if(!q)return 0;const w=q.split(' '),h=n+' '+c;if(!w.every(x=>h.includes(x)))return 0;const b=n===q?1:n.startsWith(q)?2:(' '+n+' ').includes(' '+q)||(n+' ').includes(q+' ')?3:w.every(x=>n.includes(x))?5:w.every(x=>(' '+h).includes(' '+x))?6:0;return b&&b-((' '+c+' ').includes(' '+q+' ')?.5:0)};
+  const T=[...new Set([text,tr(text)])].map(t=>[norm(t.replace(/['’`]/g,'')),lax(t)]);
+  const r=list.map(p=>{const k=key(p);let b=0;for(const[q,l]of T){const s=rank(k.n,k.c,q)||(x=>x&&x+10)(rank(k.l,k.d,l));if(s&&(!b||s<b))b=s}return b?[b,p]:null}).filter(Boolean);
+  const good=r.filter(x=>x[0]<10);return(good.length&&norm(tr(text)).length<4?good:r).sort((a,b)=>a[0]-b[0]||a[1].name.localeCompare(b[1].name,'de')).slice(0,max).map(x=>x[1])}
+// Erweiterte Liste aus katalog.txt, auch offline verfügbar
+function addKat(t){const have=new Set(freshList.map(p=>p.code));for(const l of String(t).trim().split('\n')){const[cat,unit,pack,n]=l.split('|');if(n)for(const x of n.split(',')){const name=x.replace(/(\d)\.(\d+ (l|kg)\b)/,'$1,$2'),code='M:'+norm(name);if(!have.has(code)){have.add(code);freshList.push({code,name,cat,pack:pack==='Portionen'?'Packung':pack,unit})}}}known_=null}
+if(LS.get('inv_kat'))addKat(LS.get('inv_kat'));
+fetch('./katalog.txt',{cache:'no-cache'}).then(r=>r.ok?r.text():'').then(t=>{if(t.includes('|')){LS.set('inv_kat',t);addKat(t)}}).catch(()=>{});
+const catList=()=>{const m={};for(const p of freshList)m[p.cat]=(m[p.cat]||0)+1;return Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0],'de'))};
 
 /* ---------- Barcodes ---------- */
 const chk=d=>{let s=0;for(let i=d.length-2,w=3;i>=0;i--,w=4-w)s+=d[i]*w;return(10-s%10)%10===+d.at(-1)};
@@ -421,7 +434,10 @@ function product(code,pre,sid=current()?.id){
   if($('#d-pic'))$('#d-pic').onclick=()=>photo(code);
   let touched=new Set(known?['cat','pack']:[]);
   for(const f of['name','cat','pack'])$('#f-'+f).addEventListener('input',()=>{touched.add(f);if(f==='name'){const v=$('#f-name').value;if(!touched.has('cat'))$('#f-cat').value=catOf(v);if(!touched.has('pack'))$('#f-pack').value=pick(PACKS,v);suggest(v)}});
-  const suggest=v=>{const b=$('#sug');if(!b)return;const l=norm(v).length<2?[]:find(freshList,v,8);b.innerHTML=l.map((x,i)=>`<button data-g="${i}">${esc(x.name)}</button>`).join('');b.querySelectorAll('button').forEach(e=>e.onclick=()=>{const x=l[e.dataset.g];$('#f-name').value=x.name;$('#f-cat').value=x.cat;$('#f-pack').value=x.pack==='Lose'?'':x.pack;b.innerHTML=''})};
+  const suggest=(v,g)=>{const b=$('#sug');if(!b)return;b.style.cssText='margin-top:8px;max-height:260px;overflow:auto';
+    if(!g&&v.trim().length<2){b.innerHTML=catList().map(([c])=>`<button data-k="${esc(c)}">${esc(c)}</button>`).join('');b.querySelectorAll('button').forEach(e=>e.onclick=()=>suggest('',e.dataset.k));return}
+    const l=g?freshList.filter(p=>p.cat===g).sort((a,b)=>a.name.localeCompare(b.name,'de')):find(freshList,v,20);b.scrollTop=0;b.innerHTML=(g?'<button data-b>← Zurück</button>':'')+l.map((x,i)=>`<button data-g="${i}">${esc(x.name)}</button>`).join('');if(g)b.querySelector('[data-b]').onclick=()=>suggest('');b.querySelectorAll('[data-g]').forEach(e=>e.onclick=()=>{const x=l[e.dataset.g];$('#f-name').value=x.name;$('#f-cat').value=x.cat;$('#f-pack').value=x.pack==='Lose'?'':x.pack;b.innerHTML='';$('#d-title').textContent=x.name})};
+  if(isNew&&pre?.miss)suggest('');
   $('#x').onclick=()=>dlg.close();
   dlg.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const e=S.entries[b.dataset.del];if(e)push({t:'e',...e,del:true});product(code,pre,sid)});
   $('#ok').onclick=()=>{
@@ -442,14 +458,17 @@ function product(code,pre,sid=current()?.id){
 }
 function search(){
   if(!current()){toast('Zuerst eine Inventur starten');return}
-  show(`<h2>Produkt suchen</h2><label>Zum Beispiel Salami, Gouda, Bratwurst<input id="s" autocomplete="off"></label><div id="hits"></div><button id="x" style="width:100%;margin-top:10px">Schließen</button>`);
+  show(`<h2>Produkt suchen</h2><label>Tippen (auch auf Persisch oder Englisch) oder Gruppe wählen<input id="s" type="search" autocomplete="off"></label><div id="grp" class="chips" style="margin-top:10px"></div><div id="hits"></div><button id="x" style="width:100%;margin-top:10px">Schließen</button>`);
   $('#x').onclick=()=>dlg.close();
-  let web=null;const draw=()=>{const raw=$('#s').value.trim(),q=norm(raw),all=[...Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'de')),...freshList.filter(f=>!S.products[f.code])],
-    hits=find(all,raw,60),neu=q&&!all.some(p=>norm(p.name)===q),row=(p,k,i)=>`<button class="item" data-${k}="${i}">${tile(p)}<span><b>${esc(p.name)}</b><small class="mute">${esc([p.cat,p.pack].filter(Boolean).join(' · '))}</small></span><span class="n">${total(p.code)?num(total(p.code)):''}</span></button>`;
-    $('#hits').innerHTML=hits.map((p,i)=>row(p,'i',i)).join('')+(neu?`<button class="item" data-new><span><b>„${esc(raw)}“ neu anlegen</b></span></button>`:'')+(web?`<h2>Aus dem Internet</h2>${web.map((p,i)=>row(p,'w',i)).join('')||'<p class="mute">Nichts gefunden.</p>'}`:q.length>2?'<button id="wb" style="width:100%;margin-top:12px">Marken im Internet suchen</button>':'');
+  let web=null,gc='';const draw=()=>{const raw=$('#s').value.trim(),q=norm(raw),all=[...Object.values(S.products).sort((a,b)=>a.name.localeCompare(b.name,'de')),...freshList.filter(f=>!S.products[f.code])],
+    hits=find(gc?all.filter(p=>p.cat===gc):raw?all:all.filter(p=>S.products[p.code]),raw,gc?400:100),neu=q&&!all.some(p=>norm(p.name)===q),row=(p,k,i)=>`<button class="item" data-${k}="${i}">${tile(p)}<span><b>${esc(p.name)}</b><small class="mute">${esc([p.cat,p.pack].filter(Boolean).join(' · '))}</small></span><span class="n">${total(p.code)?num(total(p.code)):''}</span></button>`;
+    if(gc&&!raw)hits.sort((a,b)=>a.name.localeCompare(b.name,'de'));
+    $('#grp').innerHTML=gc?`<button data-k="" aria-pressed="true">✕ ${esc(gc)}</button>`:raw?'':catList().map(([c,n])=>`<button data-k="${esc(c)}">${esc(c)} <small>${n}</small></button>`).join('');
+    $('#grp').querySelectorAll('button').forEach(b=>b.onclick=()=>{gc=b.dataset.k;draw();dlg.scrollTop=0});
+    $('#hits').innerHTML=(!gc&&!raw&&hits.length?'<h2>Schon im Team bekannt</h2>':'')+hits.map((p,i)=>row(p,'i',i)).join('')+(neu?`<button class="item" data-new><span><b>„${esc(raw)}“ neu anlegen</b></span></button>`:'')+(web?`<h2>Aus dem Internet</h2>${web.map((p,i)=>row(p,'w',i)).join('')||'<p class="mute">Nichts gefunden.</p>'}`:q.length>2?'<button id="wb" style="width:100%;margin-top:12px">Marken im Internet suchen</button>':'');
     $('#hits').querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>product(hits[b.dataset.i].code,hits[b.dataset.i]));
     $('#hits').querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>product(web[b.dataset.w].code,web[b.dataset.w]));
-    if($('#wb'))$('#wb').onclick=async()=>{const b=$('#wb');b.disabled=true;b.textContent='Suche läuft …';try{const r=await webSearch(raw);if(!b.isConnected)return;web=r;draw()}catch{if(b.isConnected){b.disabled=false;b.textContent='Gerade nicht erreichbar. Noch mal versuchen'}}};
+    if($('#wb'))$('#wb').onclick=async()=>{const b=$('#wb');b.disabled=true;b.textContent='Suche läuft …';try{const r=await webSearch(tr(raw));if(!b.isConnected)return;web=r;draw()}catch{if(b.isConnected){b.disabled=false;b.textContent='Gerade nicht erreichbar. Noch mal versuchen'}}};
     const nb=$('#hits [data-new]');if(nb)nb.onclick=()=>product('M:'+q,{name:raw,cat:catOf(raw),pack:pick(PACKS,raw)||'Lose',unit:'kg'})};
   $('#s').oninput=()=>{web=null;draw()};draw();
 }
